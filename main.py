@@ -16,7 +16,7 @@ from pathlib import Path
 
 try:
     from colorama import Fore, init
-except ImportError:  # colorama is optional; degrade to no-color
+except ImportError:
     class _NoColor:
         def __getattr__(self, _): return ""
     Fore = _NoColor()
@@ -36,9 +36,6 @@ AUTHOR = "g0w6y"
 TOOL_NAME = "Obsor"
 VERSION = "2.0"
 
-# Keys generated during a run (for --save-keys). NOTE: in classic mode these
-# keys are ALSO embedded in the output file, so saving them is for your records
-# only, not a security boundary. For keys kept OUT of the file, use PRO mode.
 GENERATED_KEYS = []
 
 def _record_key(label, value):
@@ -233,10 +230,21 @@ class MinifyMethod(ObfuscationMethod):
         try:
             tree = ast.parse(code)
             minified = ast.unparse(tree)
-        except:
+        except Exception:
+            import tokenize, io
+            protected_lines = set()
+            try:
+                for tok_type, _, start, end, _ in tokenize.generate_tokens(io.StringIO(code).readline):
+                    if tok_type == tokenize.STRING and end[0] > start[0]:
+                        protected_lines.update(range(start[0], end[0] + 1))
+            except (tokenize.TokenError, IndentationError):
+                protected_lines = set(range(1, len(code.splitlines()) + 2))
             lines = code.splitlines()
             new_lines = []
-            for line in lines:
+            for lineno, line in enumerate(lines, start=1):
+                if lineno in protected_lines:
+                    new_lines.append(line)
+                    continue
                 stripped = line.strip()
                 if stripped and not stripped.startswith('#'):
                     new_lines.append(line.rstrip())
@@ -383,7 +391,7 @@ class VigenereMethod(ObfuscationMethod):
             keyword = keyword.decode('latin1')
         elif not isinstance(keyword, str):
             keyword = None
-        if not keyword:  # None, or empty after the normalization above
+        if not keyword:
             keyword = ''.join(random.choices(string.ascii_uppercase, k=8))
             print(Fore.YELLOW + f"[!] Generated random Vigenère keyword: {keyword}")
             _record_key("Vigenere keyword", keyword)
@@ -426,13 +434,11 @@ class RC4Method(ObfuscationMethod):
     @staticmethod
     def apply(code, **kwargs):
         key = kwargs.get('key')
-        if not key:  # None or empty string/bytes -> no usable key, generate one
+        if not key:
             key_bytes = bytes([random.randint(0,255) for _ in range(16)])
             print(Fore.YELLOW + f"[!] Generated random RC4 key (base64): {base64.b64encode(key_bytes).decode()}")
             _record_key("RC4 key (base64)", base64.b64encode(key_bytes).decode())
         elif isinstance(key, str):
-            # utf-8, not latin1: latin1 can't encode most unicode passphrases
-            # (e.g. Cyrillic/CJK/emoji) and would raise UnicodeEncodeError.
             key_bytes = key.encode('utf-8')
         else:
             key_bytes = key
@@ -496,25 +502,16 @@ class PolybiusMethod(ObfuscationMethod):
                 encode_map[ch] = f"{r+1}{c+1}"
                 if ch == 'I':
                     encode_map['J'] = f"{r+1}{c+1}"
-        # Case-preserving: digits 1-5 index the square; a leading '6' marks a
-        # lowercase letter; '70' (optionally '6'-prefixed) marks J. Every other
-        # character -- including a literal digit, or a literal '0'/'6'/'7' --
-        # is escaped as '0' + the raw character itself. Without this escape, a
-        # literal digit in the source (e.g. any two-digit number, or just the
-        # digits in "\U0001F600") can land next to an encoded pair and get
-        # mis-decoded as a letter, corrupting the round-trip. '0' is never the
-        # first digit of a real pair (rows/cols are 1-5), so it is a safe,
-        # unambiguous escape marker.
         encoded = []
         for ch in code:
             up = ch.upper()
             if ch.isalpha() and up == 'J':
-                encoded.append(('6' if ch.islower() else '') + '70')  # J escape
+                encoded.append(('6' if ch.islower() else '') + '70')
             elif ch.isalpha() and up in encode_map:
                 prefix = '6' if ch.islower() else ''
                 encoded.append(prefix + encode_map[up])
             else:
-                encoded.append('0' + ch)  # escaped literal passthrough
+                encoded.append('0' + ch)
         encoded_str = ''.join(encoded)
         return f'''def _polybius_decode(s):
     square = [['A','B','C','D','E'],
@@ -619,10 +616,12 @@ def build_executable(script_path, onefile=True, console=True, icon=None):
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode == 0:
             print(Fore.GREEN + "[✔] Executable created in dist/")
-        else:
-            print(Fore.RED + "[!] PyInstaller failed:\n" + res.stderr)
+            return True
+        print(Fore.RED + "[!] PyInstaller failed:\n" + res.stderr)
+        return False
     except FileNotFoundError:
         print(Fore.RED + "[!] PyInstaller not found. Install: pip install pyinstaller")
+        return False
 
 def test_obfuscated(script_path):
     print(Fore.YELLOW + f"\n[🧪] Testing obfuscated script: {script_path}")
@@ -633,20 +632,21 @@ def test_obfuscated(script_path):
             print(Fore.GREEN + "[✔] Test passed: script executed successfully")
             if res.stdout:
                 print(Fore.CYAN + "Output:\n" + (res.stdout[:500] + "..." if len(res.stdout) > 500 else res.stdout))
-        else:
-            print(Fore.RED + f"[!] Test failed with return code {res.returncode}")
-            print(Fore.YELLOW + "    (a non-zero exit can also mean the script expects "
-                                "stdin or CLI arguments, which --test does not provide)")
-            if res.stderr:
-                print(Fore.RED + "Error:\n" + res.stderr)
+            return True
+        print(Fore.RED + f"[!] Test failed with return code {res.returncode}")
+        print(Fore.YELLOW + "    (a non-zero exit can also mean the script expects "
+                            "stdin or CLI arguments, which --test does not provide)")
+        if res.stderr:
+            print(Fore.RED + "Error:\n" + res.stderr)
+        return False
     except subprocess.TimeoutExpired:
-        print(Fore.RED + "[!] Test timed out - trying direct execution...")
-        try:
-            exec(open(script_path).read())
-        except Exception as e:
-            print(Fore.RED + f"[!] Direct execution error: {e}")
+        print(Fore.RED + "[!] Test timed out after 10s - treating as failed "
+                         "(not re-running: the script may have already produced "
+                         "side effects before the timeout killed it)")
+        return False
     except Exception as e:
         print(Fore.RED + f"[!] Test error: {e}")
+        return False
 
 def save_keys(key_data, output_base):
     key_file = output_base + ".keys"
@@ -665,8 +665,8 @@ def parse_args():
     p.add_argument('--chunk-size', type=int, default=50, help="Chunk size for split method")
     p.add_argument('--list-methods', action='store_true', help="List all available methods")
     p.add_argument('--build-exe', action='store_true', help="Build executable with PyInstaller after obfuscation")
-    p.add_argument('--exe-onefile', action='store_true', default=True, help="PyInstaller one-file mode (default)")
-    p.add_argument('--exe-console', action='store_true', default=True, help="PyInstaller console mode (default)")
+    p.add_argument('--exe-onefile', action=argparse.BooleanOptionalAction, default=True, help="PyInstaller one-file mode (default; use --no-exe-onefile to disable)")
+    p.add_argument('--exe-console', action=argparse.BooleanOptionalAction, default=True, help="PyInstaller console mode (default; use --no-exe-console to disable)")
     p.add_argument('--exe-icon', help="Icon file for executable")
     p.add_argument('--test', action='store_true', help="Test obfuscated script by running it")
     p.add_argument('--save-keys', action='store_true', help="Save generated keys to a file")
@@ -690,12 +690,16 @@ def main():
         return
     if not args.input:
         print(Fore.RED + "[!] -i/--input is required (unless using --list-methods)")
-        return
+        sys.exit(1)
     in_path = Path(args.input)
     if not in_path.is_file():
         print(Fore.RED + f"[!] File not found: {args.input}")
-        return
-    
+        sys.exit(1)
+    out_path = Path(args.output)
+    if out_path.exists() and out_path.resolve() == in_path.resolve():
+        print(Fore.RED + f"[!] Output would overwrite input: {args.output}")
+        sys.exit(1)
+
     if args.preset:
         method_list = PRESETS[args.preset]
         print(Fore.CYAN + f"[*] Using preset '{args.preset}': {', '.join(method_list)}")
@@ -708,7 +712,7 @@ def main():
         if m not in METHODS:
             print(Fore.RED + f"[!] Unknown method: {m}")
             list_methods()
-            return
+            sys.exit(1)
     
     with open(in_path, 'r', encoding='utf-8') as f:
         original = f.read()
@@ -724,7 +728,7 @@ def main():
         print(Fore.RED + f"\n[!] Error: {e}")
         import traceback
         traceback.print_exc()
-        return
+        sys.exit(1)
     stop.set()
     anim.join()
     
@@ -739,11 +743,20 @@ def main():
         else:
             print(Fore.YELLOW + "[!] No random keys generated (nothing to save)")
 
+    test_ok = True
     if args.test:
-        test_obfuscated(args.output)
+        test_ok = test_obfuscated(args.output)
 
+    build_ok = True
     if args.build_exe:
-        build_executable(args.output, args.exe_onefile, args.exe_console, args.exe_icon)
+        if not test_ok:
+            print(Fore.RED + "[!] Skipping --build-exe: the --test run failed")
+            build_ok = False
+        else:
+            build_ok = build_executable(args.output, args.exe_onefile, args.exe_console, args.exe_icon)
+
+    if not test_ok or not build_ok:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

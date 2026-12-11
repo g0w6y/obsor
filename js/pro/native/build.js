@@ -1,16 +1,3 @@
-/*
- * Build an Obsor-JS PRO native loader (.node) from source.
- *
- * Pipeline:
- *   source.js --(minify)--> payload text
- *             --(scrypt key from external secret + AES-256-GCM)--> blob
- *             --(embed in C template, compile linking libcrypto + N-API)-->
- *                loader addon (.node)
- *             --(emit tiny launcher)--> <out>.js  that just requires+runs it
- *
- * The AES key is NOT stored anywhere. It is re-derived in C at runtime from
- * the OBSOR_KEY / OBSOR_LICENSE environment variable.
- */
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');

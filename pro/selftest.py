@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""
-End-to-end self-test for Obsor PRO. Exit 0 = all pass.
-
-    python -m pro.selftest
-"""
 import builtins
 import os
 import subprocess
@@ -11,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pro import engine  # noqa: E402
+from pro import engine
 
 SAMPLE = '''
 def fibonacci(n):
@@ -46,7 +41,6 @@ def main():
     src = os.path.join(wd, "in.py")
     open(src, "w").write(SAMPLE)
 
-    # ---- hardened tier ----
     out = os.path.join(wd, "hard.py")
     engine.protect_file(src, out, key_mode="pass", passphrase="CorrectPass123")
     text = open(out).read()
@@ -62,7 +56,6 @@ def main():
     idb = set(re.findall(r"_[a-z]{8}", b))
     check("hardened: identifiers randomized per build", ida != idb)
 
-    # ---- native tier ----
     try:
         from pro.native.build import build_native_loader
         napp = os.path.join(wd, "native_app.py")
@@ -76,7 +69,6 @@ def main():
     except Exception as e:
         check(f"native: build/run ({e})", False)
 
-    # ---- native-logic tier ----
     try:
         from pro.native.logic import build_native_logic
         logic_c = ('static PyObject *sq(PyObject *self, PyObject *args){'
@@ -88,7 +80,6 @@ def main():
                                  key_mode="pass", passphrase="CorrectPass123")
         check("native-logic: builds", os.path.exists(lso))
         check("native-logic: runs + C result", run(lapp, "CorrectPass123")[1].strip() == "R 37")
-        # the C function must not expose Python bytecode
         import importlib.util
         spec = importlib.util.spec_from_file_location(
             os.path.basename(lso).split(".")[0], lso)

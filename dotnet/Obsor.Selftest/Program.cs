@@ -1,5 +1,3 @@
-// End-to-end self-test for obsor's .NET port. Exit 0 = all pass.
-//   dotnet obsor-selftest.dll
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -13,7 +11,6 @@ void Check(string name, bool cond)
     if (!cond) rc = 1;
 }
 
-// dotnet/Obsor.Selftest/bin/<Config>/net8.0/ -> walk up to dotnet/
 var dotnetRoot = Directory.GetParent(AppContext.BaseDirectory)!.Parent!.Parent!.Parent!.Parent!.FullName;
 var classicDll = Path.Combine(dotnetRoot, "Obsor.Classic", "bin", "Release", "net8.0", "obsor-classic.dll");
 var sampleCs = Path.Combine(dotnetRoot, "examples", "sample_input.cs");
@@ -36,7 +33,6 @@ var sampleCs = Path.Combine(dotnetRoot, "examples", "sample_input.cs");
 
 var wd = Directory.CreateTempSubdirectory("obsor_selftest_").FullName;
 
-// ---- classic tier ----
 if (File.Exists(classicDll))
 {
     var classicOut = Path.Combine(wd, "classic.dll");
@@ -48,8 +44,6 @@ if (File.Exists(classicDll))
     var text = System.Text.Encoding.ASCII.GetString(bytes);
     Check("classic: original string literal not present in compiled output", !text.Contains("FIB ["));
 
-    // cflow: combined with rename+strenc, must not change behavior, and
-    // should report that it actually injected opaque predicates.
     var cflowOut = Path.Combine(wd, "classic_cflow.dll");
     var (cflowCode, cflowStdout) = Run(classicDll, $"-i \"{sampleCs}\" -o \"{cflowOut}\" -m rename,strenc,cflow -k 0x5A");
     Check("classic+cflow: builds", cflowCode == 0 && File.Exists(cflowOut));
@@ -62,7 +56,6 @@ else
     Check($"classic: obsor-classic.dll found at {classicDll}", false);
 }
 
-// ---- PRO hardened tier ----
 var hardOut = Path.Combine(wd, "hard.dll");
 Engine.ProtectFile(sampleCs, hardOut, "pass", "CorrectPass123");
 var hardBytes = File.ReadAllBytes(hardOut);
@@ -82,7 +75,6 @@ var clsA = System.Text.RegularExpressions.Regex.Match(textA, @"L[a-f0-9]{8}").Va
 var clsB = System.Text.RegularExpressions.Regex.Match(textB, @"L[a-f0-9]{8}").Value;
 Check("hardened: launcher class name randomized per build", clsA != clsB && clsA.Length > 0);
 
-// ---- native-logic tier ----
 try
 {
     var logicPayload = "using System;\nusing System.Runtime.InteropServices;\n" +
@@ -94,9 +86,6 @@ try
     var logicC = "#include <stdint.h>\nint64_t sq(int64_t x) { return x * x + 1; }\n";
     var logicOut = Path.Combine(wd, "logic_app.dll");
     LogicBuild.BuildNativeLogic(logicPayload, logicC, "obsor_native_selftest", logicOut, "pass", "CorrectPass123");
-    // Extension is platform-specific (.dylib on macOS, .so on Linux, .dll on
-    // Windows -- see LogicBuild.cs's own ext logic); hardcoding .dylib here
-    // only worked on macOS and failed this exact check on Linux CI.
     var libExt = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX) ? ".dylib"
         : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? ".dll" : ".so";
     var libPrefix = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "" : "lib";

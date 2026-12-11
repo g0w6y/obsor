@@ -1,32 +1,15 @@
-/*
- * Key derivation for Obsor-JS PRO.
- *
- * The whole point: the AES key is NEVER written into the protected file.
- * It is re-derived at runtime from a secret the attacker does not
- * automatically get just by having the file:
- *
- *   "pass"    : a passphrase supplied at runtime via the OBSOR_KEY env var
- *   "machine" : bound to the host (hashed machine id) -> file only runs there
- *   "license" : a license token supplied via OBSOR_LICENSE env var
- *
- * Derivation is scrypt (memory-hard), same parameters as Python PRO, via
- * node:crypto's builtin scrypt -- no npm dependency needed.
- */
 'use strict';
 const crypto = require('crypto');
 const os = require('os');
 
-const SCRYPT_N = 1 << 17; // 131072
+const SCRYPT_N = 1 << 17;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
-const DKLEN = 32; // AES-256
+const DKLEN = 32;
 const MAXMEM = 256 * 1024 * 1024;
 const MIN_SECRET_LEN = 12;
 
 function machineSecret() {
-  // Node has no uuid.getnode() equivalent builtin; use the first non-loopback
-  // MAC via os.networkInterfaces(), same spoofable-but-good-enough binding
-  // as Python PRO's uuid.getnode().
   let mac = '00:00:00:00:00:00';
   const ifaces = os.networkInterfaces();
   for (const name of Object.keys(ifaces)) {
@@ -65,9 +48,6 @@ function deriveKey(secret, salt) {
   return crypto.scryptSync(secret, salt, DKLEN, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: MAXMEM });
 }
 
-// The runtime side of the above, emitted into the protected bootstrap as
-// source text. Kept logically identical to the functions above so build and
-// run agree.
 const RUNTIME_KEYDERIVE = `
 const _os = require('os');
 function _obsorMachineSecret() {

@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/*
- * Obsor-JS PRO command-line interface.
- *
- *   node pro/cli.js -i app.js -o dist/app.js --tier native -k "secret"
- *
- * Tiers:
- *   hardened : pure Node, external key + randomized identifiers + minified
- *              payload + authenticated AES-GCM + optional anti-tamper guard.
- *              One file, no compiler needed.
- *   native   : hardened PLUS the final derive/decrypt/run in a compiled
- *              N-API addon, so hooking global.eval/Function recovers
- *              nothing. Produces a launcher .js + a platform .node file
- *              (ship both). Needs a C compiler + OpenSSL at build time.
- */
 'use strict';
 const fs = require('fs');
 const path = require('path');

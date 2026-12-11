@@ -1,12 +1,3 @@
-/*
- * Anti-tamper tripwires emitted into the protected bootstrap.
- *
- * HONEST SCOPE: these run in the same process as the attacker, so a
- * determined reverser can patch them out before they fire. These are
- * deterrents against casual dynamic analysis (attach the inspector, hook
- * eval) -- not a security boundary. The real boundary is the native loader
- * (pro/native).
- */
 'use strict';
 
 const GUARD_TEMPLATE = (fn, budget) => `

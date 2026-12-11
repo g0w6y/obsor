@@ -1,40 +1,16 @@
-/* Obsor-JS PRO native loader (generated).
- *
- * Key derivation (scrypt), AES-256-GCM decrypt+verify, and the script
- * execution happen here in compiled C via N-API's `napi_run_script`, so the
- * classic one-line `global.eval`/`Function` hook that peels pure-JS packers
- * does NOT see this call -- napi_run_script goes straight into V8, bypassing
- * the JS-visible eval/Function references entirely.
- *
- * It does NOT make the payload unreachable from Node. Verified attacks that
- * still work for anyone who can run this module (e.g. a licensed customer):
- *   - `node --inspect` + the V8 Inspector protocol sees EVERY compiled
- *     script regardless of how it was compiled, including ones run via
- *     napi_run_script -- Debugger.scriptParsed fires for it like any other.
- *   - After run() the decrypted functions/consts sit in the global object,
- *     readable with no tooling.
- *   - The salt/nonce/tag/ciphertext are embedded here and can be carved from
- *     the compiled .node file and decrypted offline by anyone holding the key.
- * Net: against a key-holder this is roughly as strong as the pure-JS tier;
- * the C step only hides key derivation/decryption and avoids the eval/
- * Function hook, not the inspector or post-run-globals paths. The real
- * protection is the external key (strong passphrase) against someone who
- * has the file but NOT the key.
- */
 #include <node_api.h>
 #include <openssl/evp.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
 
-/* ---- embedded, filled by build.js ---- */
 static const unsigned char SALT[]  = { %%SALT%% };
 static const unsigned char NONCE[] = { %%NONCE%% };
 static const unsigned char TAG[]   = { %%TAG%% };
 static const unsigned char CT[]    = { %%CT%% };
 static const size_t CT_LEN = %%CT_LEN%%;
-static const char *KEY_ENV = "%%KEY_ENV%%";   /* OBSOR_KEY | OBSOR_LICENSE */
-static const char *ALIAS   = "%%ALIAS%%";     /* global name for native-logic exports, "" if none */
+static const char *KEY_ENV = "%%KEY_ENV%%";
+static const char *ALIAS   = "%%ALIAS%%";
 
 #define SC_N %%N%%
 #define SC_R %%R%%
@@ -60,7 +36,7 @@ static int decrypt_payload(const unsigned char *key,
     if (EVP_DecryptUpdate(ctx, pt, &len, CT, (int)CT_LEN) != 1) goto done;
     total = len;
     if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, (int)sizeof(TAG), (void *)TAG) != 1) goto done;
-    if (EVP_DecryptFinal_ex(ctx, pt + total, &len) != 1) goto done;  /* verifies tag */
+    if (EVP_DecryptFinal_ex(ctx, pt + total, &len) != 1) goto done;
     total += len;
     *pt_out = pt; *pt_len = total; ok = 1;
 done:
@@ -77,9 +53,6 @@ static napi_value env_var(napi_env env, const char *name) {
     return out;
 }
 
-/* Developer-supplied native functions (empty in the plain native tier). Each
- * must have the N-API signature: static napi_value NAME(napi_env, napi_callback_info)
- * Their logic lives only in this compiled module -- never as JS source. */
 %%EXTRA_FUNCS%%
 
 static napi_value Run(napi_env env, napi_callback_info info) {
@@ -103,7 +76,7 @@ static napi_value Run(napi_env env, napi_callback_info info) {
     free(pt);
     if (st != napi_ok) { napi_throw_error(env, NULL, "init failed"); return NULL; }
 
-    if (napi_run_script(env, script, &result) != napi_ok) return NULL; /* exception already pending */
+    if (napi_run_script(env, script, &result) != napi_ok) return NULL;
     return result;
 }
 

@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""
-Build an Obsor PRO native loader (.so/.pyd) from source.
-
-Pipeline:
-  source.py --(compile+marshal)--> bytecode
-            --(scrypt key from external secret + AES-256-GCM)--> blob
-            --(embed in C template, compile linking libcrypto)--> loader ext
-            --(emit tiny launcher)--> <out>.py  that just imports+runs the ext
-
-The AES key is NOT stored anywhere. It is re-derived in C at runtime from the
-OBSOR_KEY / OBSOR_LICENSE environment variable.
-"""
 import os
 import secrets
 import subprocess
@@ -21,8 +9,8 @@ import tempfile
 from Crypto.Cipher import AES
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from pro import keyderive  # noqa: E402
-from pro.engine import compile_payload  # noqa: E402
+from pro import keyderive
+from pro.engine import compile_payload
 
 _TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.c")
 
@@ -32,7 +20,6 @@ def _c_bytes(data: bytes) -> str:
 
 
 def _find_openssl():
-    """Return (include_dir, lib_dir) for libcrypto, or (None, None)."""
     for base in ("/opt/homebrew/opt/openssl@3", "/usr/local/opt/openssl@3",
                  "/usr", "/usr/local"):
         inc = os.path.join(base, "include")
@@ -48,13 +35,6 @@ def build_native_loader(source: str, out_py: str, key_mode: str = "pass",
                         passphrase: str | None = None, filename: str = "<obsor>",
                         workdir: str | None = None, extra_funcs: str = "",
                         extra_methods: str = "", alias: str | None = None) -> str:
-    """Build a native-loader .so + launcher .py.
-
-    extra_funcs / extra_methods: optional C to splice in (native-logic tier).
-    alias: if set, the launcher registers the compiled module under this name in
-    sys.modules before running the payload, so the payload can `import <alias>`
-    and call the native functions.
-    """
     if key_mode not in ("pass", "license"):
         raise ValueError("native loader supports key_mode 'pass' or 'license'")
     key_env = "OBSOR_KEY" if key_mode == "pass" else "OBSOR_LICENSE"
@@ -112,8 +92,6 @@ def build_native_loader(source: str, out_py: str, key_mode: str = "pass",
 
     alias_line = f'sys.modules[{alias!r}] = _m\n' if alias else ""
     launcher = f'''#!/usr/bin/env python3
-# Obsor PRO native-protected launcher. Logic lives in the compiled module
-# {modname}{ext_suffix}; ship BOTH files together (same directory).
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import {modname} as _m

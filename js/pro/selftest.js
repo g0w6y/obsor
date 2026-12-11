@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/*
- * End-to-end self-test for Obsor-JS PRO. Exit 0 = all pass.
- *   node pro/selftest.js
- */
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -43,7 +39,6 @@ function main() {
   const src = path.join(wd, 'in.js');
   fs.writeFileSync(src, SAMPLE, 'utf8');
 
-  // ---- hardened tier ----
   const hard = path.join(wd, 'hard.js');
   engine.protectFile(src, hard, { keyMode: 'pass', passphrase: 'CorrectPass123' });
   const text = fs.readFileSync(hard, 'utf8');
@@ -58,7 +53,6 @@ function main() {
   const idsB = new Set(b.match(/_[a-z]{8}/g));
   check('hardened: identifiers randomized per build', JSON.stringify([...idsA].sort()) !== JSON.stringify([...idsB].sort()));
 
-  // ---- native tier ----
   try {
     const { buildNativeLoader } = require('./native/build');
     const napp = path.join(wd, 'native_app.js');
@@ -72,7 +66,6 @@ function main() {
     check(`native: build/run (${e.message})`, false);
   }
 
-  // ---- native-logic tier ----
   try {
     const { buildNativeLogic } = require('./native/logic');
     const logicC = `static napi_value sq(napi_env env, napi_callback_info info) {

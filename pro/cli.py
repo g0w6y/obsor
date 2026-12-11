@@ -1,22 +1,10 @@
 #!/usr/bin/env python3
-"""
-Obsor PRO command-line interface.
-
-    python -m pro.cli -i app.py -o dist/app.py --tier native -k "secret"
-
-Tiers:
-  hardened : pure-Python, external key + randomized identifiers + bytecode +
-             authenticated AES-GCM + anti-tamper guard. One file, no compiler.
-  native   : hardened PLUS the final derive/decrypt/eval in a compiled C
-             extension, so hooking Python exec/marshal/AES recovers nothing.
-             Produces a launcher .py + a platform .so/.pyd (ship both).
-"""
 import argparse
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pro import engine  # noqa: E402
+from pro import engine
 
 
 def main(argv=None):

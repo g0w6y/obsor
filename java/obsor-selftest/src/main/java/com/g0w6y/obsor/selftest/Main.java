@@ -1,7 +1,5 @@
 package com.g0w6y.obsor.selftest;
 
-// End-to-end self-test for obsor's Java port. Exit 0 = all pass.
-//   java -jar obsor-selftest.jar
 import com.g0w6y.obsor.pro.Engine;
 import com.g0w6y.obsor.pro.nativelogic.LogicBuild;
 
@@ -18,7 +16,6 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
-        // java/obsor-selftest/target/obsor-selftest.jar -> walk up to java/
         Path javaRoot = Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 .getParent().getParent().getParent();
         Path classicJar = javaRoot.resolve("obsor-classic/target/obsor-classic-jar-with-dependencies.jar");
@@ -27,7 +24,6 @@ public class Main {
 
         Path wd = Files.createTempDirectory("obsor_selftest_");
 
-        // ---- classic tier ----
         if (Files.exists(classicJar)) {
             Path classicOut = wd.resolve("classic");
             var buildResult = runJar(classicJar, "-i", sampleInput.toString(), "-o", classicOut.toString(),
@@ -47,7 +43,6 @@ public class Main {
             check("classic: obsor-classic jar found at " + classicJar, false);
         }
 
-        // ---- PRO hardened tier ----
         String payloadSource = Files.readString(sampleInput);
         Path hardOut = wd.resolve("hard.jar");
         Engine.protectFile(sampleInput.toString(), hardOut.toString(), "pass", "CorrectPass123", false);
@@ -63,7 +58,6 @@ public class Main {
         String clsA = extractLauncherClassName(hardA), clsB = extractLauncherClassName(hardB);
         check("hardened: launcher class name randomized per build", clsA != null && !clsA.equals(clsB));
 
-        // ---- native-logic tier ----
         try {
             String logicPayload = """
             public class LogicPayload {
@@ -86,9 +80,20 @@ public class Main {
             check("native-logic: build/run (" + e.getMessage() + ")", false);
         }
 
+        deleteRecursive(wd);
+
         System.out.println();
         System.out.println(rc == 0 ? "ALL PASS" : "FAILURES ABOVE");
         System.exit(rc);
+    }
+
+    private static void deleteRecursive(Path root) {
+        if (!Files.exists(root)) return;
+        try (var stream = Files.walk(root)) {
+            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) {}
+            });
+        } catch (IOException ignored) {}
     }
 
     private static String extractLauncherClassName(Path jarPath) throws IOException {
@@ -111,9 +116,6 @@ public class Main {
     }
 
     private static ProcResult runClass(Path classpathDir, String fqcn) throws IOException, InterruptedException {
-        // "dir" alone only picks up loose .class files; a classpath wildcard
-        // ("dir/*") is needed to also pick up any .jar sitting in that same
-        // directory (e.g. the obsor-runtime companion jar strenc'd output needs).
         String cp = classpathDir + File.pathSeparator + classpathDir + File.separator + "*";
         return run(new String[]{"java", "-cp", cp, fqcn}, null);
     }

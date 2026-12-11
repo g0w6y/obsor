@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""
-Obsor PRO native-logic tier.
-
-Compile a developer-supplied C routine INTO the loader module, so the sensitive
-logic ships as machine code and is never reconstructed as a Python code object.
-The protected Python payload calls it through an injected module (default name
-`obsor_native`); a key-holder can invoke the function as a black box but cannot
-read its logic via marshal/settrace/globals -- there is no Python bytecode for
-it to recover. This is the only tier that resists a key-holding attacker.
-
-The developer writes standard CPython C functions:
-
-    static PyObject *secret_algo(PyObject *self, PyObject *args) { ... }
-
-and lists their names in `exports`. Everything else (key derivation, decrypt,
-the Python payload) works exactly as the native tier.
-
-Design note: to actually protect a gate (e.g. a license check), the native
-function must RETURN a value the payload genuinely needs (a decryption key, a
-computed result) -- not a bool the Python side can ignore. A black-box boolean
-is trivially bypassed by not calling it.
-"""
 import re
 
 from .build import build_native_loader
@@ -32,7 +10,6 @@ def build_native_logic(payload_source: str, logic_c: str, exports: list[str],
                        out_py: str, key_mode: str = "pass",
                        passphrase: str | None = None, filename: str = "<obsor>",
                        alias: str = "obsor_native") -> str:
-    """Build a native-logic .so + launcher. Returns the .so path."""
     if not exports:
         raise ValueError("native-logic tier needs at least one exported function")
     for name in exports:

@@ -1,16 +1,5 @@
 package com.g0w6y.obsor.pro;
 
-// Obsor.Pro (Java) command-line interface.
-//   java -jar obsor-pro.jar -i App.java -o dist/app.jar --tier hardened -k "secret"
-//
-// Tiers:
-//   hardened     : javac-compile the payload in-memory, AES-256-GCM-encrypt
-//                  it with an Argon2id-derived key, emit a launcher jar
-//                  that decrypts and ClassLoader.defineClass()s it.
-//   native-logic : hardened PLUS a developer-supplied crown-jewel routine
-//                  compiled to a native library and called via JNI -- the
-//                  only tier that resists a key-holder. See
-//                  nativelogic/LogicBuild.java.
 public final class CliMain {
     public static void main(String[] args) throws Exception {
         String input = null, output = null, keyMode = "pass", key = null, tier = "hardened";

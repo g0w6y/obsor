@@ -1,31 +1,5 @@
 package com.g0w6y.obsor.pro;
 
-// Obsor.Pro hardened engine (Java, Tier 1, pure JVM, no native compiler).
-//
-// Same shape as the Python/JS/.NET hardened engines: compile the payload to
-// a normal class file, AES-256-GCM-encrypt the bytes with a key that is
-// NEVER stored (re-derived at runtime via Argon2id -- see KeyDerive.java),
-// and emit a launcher that decrypts the embedded resource and loads it via
-// a custom ClassLoader.defineClass(), then invokes its main() via
-// reflection.
-//
-// Packaging choice specific to this port: the encrypted payload is embedded
-// as a JAR RESOURCE ("payload.enc"), not a base64 string literal in the
-// generated source the way Python/JS/.NET embed their ciphertext. Reason:
-// the JVM class file format caps a single UTF8 constant-pool entry at 65535
-// bytes -- a large payload base64-encoded into a source literal could
-// exceed that. A jar resource has no such limit and is the idiomatic way to
-// ship data alongside Java bytecode.
-//
-// HONEST CEILING: identical to the other three languages. The payload
-// becomes a live, loaded class, so anyone who can run it (a licensed
-// customer holding the key) can recover it. Unlike .NET (which needed a
-// dedicated AssemblyLoad-hook test to prove this), Java's version of that
-// attack is even more standard: any `-javaagent` using
-// `Instrumentation.addTransformer` sees every class defined by ANY
-// ClassLoader, including ours, and gets handed the exact bytes passed to
-// `defineClass` -- see Obsor.Pro's README "Measured resistance" for the
-// actual command and output.
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -49,16 +23,6 @@ public final class Engine {
     public record CompiledPayload(byte[] classBytes, String fqcn) {}
 
     public static CompiledPayload compilePayload(String source, String fallbackClassName) throws IOException {
-        // The source's own `package` declaration (if any) is independent of
-        // which simple name we guess for the public type -- javac only cares
-        // that the SOURCE FILE's name matches the public type's simple name
-        // (not the directory it lives in, when compiling an explicit file
-        // argument like we do here). But `-d` always places the resulting
-        // .class file under a package-qualified subdirectory
-        // (com/foo/Bar.class for "package com.foo;"), so the two must be
-        // tracked separately: write the source as simpleName.java at the
-        // workDir root, then look for the compiled output wherever javac
-        // actually put it.
         String pkg = extractPackageName(source);
         String simpleName = extractPublicClassName(source).orElse(fallbackClassName);
         String fqcn = pkg == null ? simpleName : pkg + "." + simpleName;
@@ -78,18 +42,11 @@ public final class Engine {
             if (!Files.exists(classFile)) throw new IllegalStateException("javac produced no class named " + fqcn + " -- the public class name must match the generated filename");
             return new CompiledPayload(Files.readAllBytes(classFile), fqcn);
         } finally {
-            // Without this, every protect()/protectFile() call leaves its
-            // scratch compile dir behind in the OS temp dir forever --
-            // confirmed accumulating across repeated runs in review testing.
             deleteRecursive(workDir);
         }
     }
 
     private static java.util.Optional<String> extractPublicClassName(String source) {
-        // Covers interface/enum/record too, not just class -- a public type
-        // of any of those kinds still imposes the same "file name must match"
-        // rule in javac, so the simple name we guess needs to be right for
-        // all four, not just plain classes.
         var m = java.util.regex.Pattern.compile(
                 "public\\s+(?:final\\s+|abstract\\s+|sealed\\s+|non-sealed\\s+|static\\s+)*(?:class|interface|enum|record)\\s+(\\w+)"
         ).matcher(source);
@@ -105,18 +62,6 @@ public final class Engine {
         return protect(source, keyMode, passphrase, guard, fallbackClassName, null);
     }
 
-    /**
-     * Builds the launcher jar bytes. If {@code nativeLibFileName} is non-null
-     * (the native-logic tier), the launcher also exports the absolute path
-     * of that file (resolved relative to the launcher jar's own directory)
-     * via a system property, since a native library JNI-registers against
-     * the ClassLoader that loads it -- the PAYLOAD class (defined by our
-     * custom ClassLoader) must be the one calling System.load, not the
-     * launcher (loaded by the ordinary application ClassLoader), so the
-     * payload needs a way to learn the absolute path itself. See
-     * examples/native_logic/App.java for the expected payload-side pattern:
-     * {@code System.load(System.getProperty("obsor.native.lib.path"))}.
-     */
     public static byte[] protect(String source, String keyMode, String passphrase, boolean guard,
                                   String fallbackClassName, String nativeLibFileName) throws Exception {
         CompiledPayload payload = compilePayload(source, fallbackClassName);
@@ -139,10 +84,6 @@ public final class Engine {
 
         String launcherClassName = "L" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String launcherSource = buildLauncherSource(launcherClassName, payload.fqcn(), keyMode, guard, nativeLibFileName);
-        // The launcher source declares an anonymous ClassLoader subclass,
-        // which javac compiles into ITS OWN class file (e.g. L7418ac9c$1)
-        // alongside the named one -- both must ship in the jar, or the
-        // launcher throws NoClassDefFoundError the moment it's loaded.
         java.util.Map<String, byte[]> launcherClasses = compileLauncher(launcherClassName, launcherSource);
 
         return packageJar(launcherClassName, launcherClasses, packed);
@@ -162,9 +103,6 @@ public final class Engine {
         Files.createDirectories(out.getParent() == null ? Path.of(".") : out.getParent());
         Files.write(out, launcherJar);
 
-        // Companion classpath jar (holds KeyDerive + BouncyCastle), same
-        // "ship both files together" pattern as the other three languages'
-        // native/hardened tiers.
         Path runtimeFatJar = findRunningJar();
         if (runtimeFatJar != null) {
             Path dest = out.getParent() == null ? Path.of(runtimeFatJar.getFileName().toString())
@@ -187,12 +125,6 @@ public final class Engine {
                                                String nativeLibFileName) {
         String envVar = keyMode.equals("license") ? "OBSOR_LICENSE" : "OBSOR_KEY";
         String guardCall = guard ? "com.g0w6y.obsor.pro.Guard.check(0.05);" : "";
-        // Native-logic only: export the native lib's absolute path (resolved
-        // relative to THIS jar's own directory) via a system property, since
-        // the payload class -- not this launcher -- must be the one calling
-        // System.load (JNI resolves native symbols against the ClassLoader
-        // that loaded the library, which must match the ClassLoader of the
-        // class declaring the native method).
         String nativeLibSetup = nativeLibFileName == null ? "" : ("""
                 try {
                     java.io.File jarFile = new java.io.File(%s.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -238,7 +170,6 @@ public final class Engine {
         """.formatted(className, guardCall, nativeLibSetup, keyMode, envVar, className, className, payloadFqcn, payloadFqcn);
     }
 
-    /** Returns every .class file javac produced (named class + any anonymous/inner classes), keyed by class file name. */
     private static java.util.Map<String, byte[]> compileLauncher(String className, String source) throws IOException {
         Path workDir = Files.createTempDirectory("obsor_pro_launcher_");
         try {
@@ -260,13 +191,10 @@ public final class Engine {
                 throw new IllegalStateException("javac produced no class named " + className);
             return classes;
         } finally {
-            // Same accumulation issue as compilePayload's workDir -- never
-            // cleaned up otherwise.
             deleteRecursive(workDir);
         }
     }
 
-    /** Best-effort recursive delete of a temp directory tree -- never fails the build if cleanup itself hits an error. */
     private static void deleteRecursive(Path root) {
         if (!Files.exists(root)) return;
         try (var stream = Files.walk(root)) {

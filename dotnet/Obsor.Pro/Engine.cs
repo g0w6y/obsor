@@ -1,20 +1,3 @@
-// Obsor.Pro hardened engine (Tier 1, pure .NET, no native compiler).
-//
-// This is the "crypter" pattern, the real .NET analog of Python's marshal+
-// AES-GCM and JS's minify+AES-GCM: compile the payload to a normal managed
-// assembly, AES-256-GCM-encrypt the bytes with a key that is NEVER stored
-// (re-derived at runtime via PBKDF2 -- see KeyDerive.cs for why not scrypt),
-// and emit a tiny launcher assembly that decrypts and
-// `Assembly.Load(byte[])`s the payload, then invokes its entry point via
-// reflection.
-//
-// HONEST CEILING: identical shape to Python/JS. The payload becomes a live,
-// loaded managed assembly, so anyone who can run it (a licensed customer
-// holding the key) can recover it -- verified in this repo via
-// AppDomain.CurrentDomain.AssemblyLoad + MethodBase.GetMethodBody().
-// GetILAsByteArray() on every loaded method, which fully reconstructs the
-// IL with no debugger attached. See dotnet/Obsor.Pro/README.md "Measured
-// resistance" for the actual numbers from attacking this repo's own output.
 using System;
 using System.IO;
 using System.Linq;
@@ -45,7 +28,6 @@ public static class Engine
         return ms.ToArray();
     }
 
-    /// <summary>Compile a launcher assembly that decrypts and runs the payload. Returns the launcher bytes.</summary>
     public static byte[] Protect(string source, string keyMode = "pass", string? passphrase = null,
         bool guard = false, string payloadName = "payload")
     {
@@ -88,10 +70,7 @@ public static class Engine
         Directory.CreateDirectory(outDir);
         File.WriteAllBytes(outPath, launcherBytes);
 
-        // Copy Obsor.Pro.dll AND its transitive dependencies (Konscious's
-        // Argon2id implementation) -- the launcher calls into KeyDerive at
-        // runtime, so everything KeyDerive itself needs must ship too.
-        var proDllPath = typeof(KeyDerive).Assembly.Location; // "obsor-pro.dll" (AssemblyName in the csproj), not "Obsor.Pro.dll"
+        var proDllPath = typeof(KeyDerive).Assembly.Location;
         var proDir = Path.GetDirectoryName(proDllPath)!;
         foreach (var dep in new[] { Path.GetFileName(proDllPath), "Konscious.Security.Cryptography.Argon2.dll", "Konscious.Security.Cryptography.Blake2.dll" })
         {
@@ -110,8 +89,6 @@ public static class Engine
         string envVar = keyMode == "license" ? "OBSOR_LICENSE" : "OBSOR_KEY";
         string guardCall = guard ? "Obsor.Pro.Guard.Check();" : "";
 
-        // Randomized per-build identifiers, same spirit as Python/JS hardened
-        // -- no two outputs share a static class/variable-name signature.
         string rid() => "_" + Guid.NewGuid().ToString("N")[..8];
         string clsName = "L" + Guid.NewGuid().ToString("N")[..8];
         string vSecret = rid(), vSalt = rid(), vNonce = rid(), vTag = rid(), vCt = rid(), vKey = rid(), vPt = rid(), vAsm = rid(), vEntry = rid(), vParams = rid();

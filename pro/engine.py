@@ -1,27 +1,4 @@
 #!/usr/bin/env python3
-"""
-Obsor PRO hardened engine (Tier 1, pure Python).
-
-Fixes the structural weaknesses of the classic obsor pipeline:
-
-  * Key is NEVER embedded -- derived at runtime from an external secret
-    (passphrase / machine binding / license token) via scrypt.
-  * Payload is compiled BYTECODE (marshal), not recoverable source text:
-    even a dumped payload has no comments/formatting and needs decompilation.
-  * AES-256-GCM is AUTHENTICATED: a wrong key or a tampered blob fails loudly
-    instead of running attacker-controlled plaintext.
-  * Every identifier in the bootstrap is RANDOMIZED per build, so no two
-    outputs share a static signature (no more grep-for `_xor_key`).
-  * Optional anti-tamper guard defeats casual trace/dump deobfuscation.
-
-This still has the fundamental ceiling: the payload must become a runnable
-code object, so anyone who can run it (e.g. a licensed customer holding the
-key) can recover the logic -- via the marshal.loads audit event, sys.settrace,
-or the live __main__ globals after it runs. The native loader (pro/native)
-only moves the classic `compile`/`exec` hook off the table; it does NOT close
-those paths. The real protection here is the external key against someone who
-has the file but NOT the key -- i.e. it reduces to passphrase strength.
-"""
 import base64
 import marshal
 import os
@@ -45,7 +22,6 @@ def _b85(data: bytes) -> str:
 
 
 def compile_payload(source: str, filename: str = "<obsor>") -> bytes:
-    """Compile to a code object and marshal it to bytes (version-locked)."""
     code_obj = compile(source, filename, "exec")
     return marshal.dumps(code_obj)
 
@@ -57,7 +33,6 @@ def protect(
     guard: bool = False,
     filename: str = "<obsor>",
 ) -> str:
-    """Return a self-contained protected .py (Tier 1)."""
     secret = keyderive.resolve_secret(key_mode, passphrase)
     salt = secrets.token_bytes(16)
     key = keyderive.derive_key(secret, salt)
@@ -68,7 +43,6 @@ def protect(
     ct, tag = cipher.encrypt_and_digest(payload)
     nonce = cipher.nonce
 
-    # randomized identifiers
     ids = {k: _rand_id() for k in
            ("secret", "salt", "nonce", "tag", "ct", "key", "cip", "pt", "guard")}
 

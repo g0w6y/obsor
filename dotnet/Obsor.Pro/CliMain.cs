@@ -1,14 +1,3 @@
-// Obsor.Pro command-line interface.
-//   obsor-pro -i app.cs -o dist/protected.dll --tier hardened -k "secret"
-//
-// Tiers:
-//   hardened     : pure .NET, external key + authenticated AES-256-GCM +
-//                  PBKDF2 (see KeyDerive.cs for why not scrypt). One
-//                  launcher .dll + a copy of Obsor.Pro.dll, no compiler.
-//   native-logic : hardened PLUS a developer-supplied crown-jewel routine
-//                  compiled to a native library and called via P/Invoke --
-//                  the only tier that resists a key-holder. See
-//                  Native/LogicBuild.cs.
 using System;
 using System.IO;
 

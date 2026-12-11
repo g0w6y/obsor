@@ -238,6 +238,13 @@ python main.py -i examples/sample_input.py -m aes,base85 -k "MySecretKey123"
 python main.py -i examples/sample_input.py --preset max --build-exe --save-keys
 ```
 
+> Classic `aes` (and every other classic method) embeds the key/blob needed to
+> decode the output *inside that same output file*, even when `-k` sets a
+> custom passphrase — anyone with the file can recover the key. This is true
+> in all 4 languages' classic tiers. If you need the key to stay outside the
+> protected file, use the PRO **hardened**/**native** tiers instead, which
+> read the key from the environment at runtime and never embed it.
+
 The file `obsor.py` in the root is a sample of what Obsor produces (an earlier `main.py` run through the `military` preset).
 
 ---

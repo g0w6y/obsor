@@ -1,37 +1,18 @@
 #!/usr/bin/env python3
-"""
-Key derivation for Obsor PRO.
-
-The whole point: the AES key is NEVER written into the protected file.
-It is re-derived at runtime from a secret the attacker does not automatically
-get just by having the file:
-
-  - "pass"    : a passphrase supplied at runtime via the OBSOR_KEY env var
-  - "machine" : bound to the host (hashed machine id) -> file only runs on that box
-  - "license" : a license token supplied via OBSOR_LICENSE env var
-
-Derivation is scrypt (memory-hard) so brute forcing a weak passphrase is costly.
-Only the salt is stored in the file; the salt is public, the secret is not.
-"""
 import hashlib
 import os
 import sys
 import uuid
 
-SCRYPT_N = 1 << 17   # 131072  (CPU/memory cost; ~4x the old 2^15)
+SCRYPT_N = 1 << 17
 SCRYPT_R = 8
 SCRYPT_P = 1
-DKLEN = 32           # AES-256
-MAXMEM = 256 * 1024 * 1024  # scrypt working set ~128MB at N=2^17; leave headroom
-MIN_SECRET_LEN = 12  # below this, offline brute force is cheap -> warn at build
+DKLEN = 32
+MAXMEM = 256 * 1024 * 1024
+MIN_SECRET_LEN = 12
 
 
 def _machine_secret() -> bytes:
-    """A stable per-host secret. uuid.getnode() = MAC-derived node id.
-
-    Not a cryptographic hardware id -- it is spoofable -- but it binds the
-    artifact to a host well enough to stop "copy the file to another box".
-    """
     parts = [
         str(uuid.getnode()),
         os.environ.get("HOSTNAME", ""),
@@ -48,7 +29,6 @@ def _warn_if_weak(secret: str) -> None:
 
 
 def resolve_secret(mode: str, passphrase: str | None = None) -> bytes:
-    """Return the raw secret bytes for the given mode (build time)."""
     if mode == "pass":
         if not passphrase:
             raise ValueError("pass mode needs a passphrase (-k/--key)")
@@ -71,8 +51,6 @@ def derive_key(secret: bytes, salt: bytes) -> bytes:
     )
 
 
-# The runtime side of the above, emitted into the protected file as source.
-# Kept textually identical to the functions above so build and run agree.
 RUNTIME_KEYDERIVE = r'''
 import hashlib as _hl, os as _os, sys as _sys, uuid as _uuid
 def _obsor_machine_secret():

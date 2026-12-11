@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/*
- * Obsor-JS classic engine + CLI.
- *
- * Node port of obsor's classic Python engine: stack together JS-native
- * encode/cipher/compress layers that each unwrap themselves at runtime via
- * `eval`. Same honest ceiling as the Python classic engine: every layer
- * resolves to a plaintext string and calls `eval()` on it, so one override
- * of the global `eval` recovers the final source, no matter how many layers
- * are stacked. See README.md -> "What classic does NOT protect against".
- *
- * No npm dependencies: everything here is a Node builtin (crypto, zlib).
- */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -28,10 +16,6 @@ const yellow = (s) => col(33, s);
 const green = (s) => col(32, s);
 const red = (s) => col(31, s);
 
-// Keys generated this run (for --save-keys). As with Python classic, these
-// keys are ALSO embedded in the output file -- saving them is for your
-// records only, never a security boundary. For an external key kept OUT of
-// the file, use the PRO engine (pro/).
 const GENERATED_KEYS = [];
 const recordKey = (label, value) => GENERATED_KEYS.push(`${label}: ${value}`);
 
@@ -51,7 +35,6 @@ function randBytes(n) {
 }
 function b64(buf) { return Buffer.from(buf).toString('base64'); }
 
-// ---- Base32 (RFC 4648), Base85 (btoa85/Z85-style, base64-module-free) ----
 const B32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function base32Encode(buf) {
   let bits = '';
@@ -95,7 +78,6 @@ function base85Decode(str) {
   return Buffer.from(bytes.slice(0, bytes.length - pad));
 }
 
-// RC4, kept pure JS -- same algorithm as Python classic's rc4 method.
 function rc4(data, key) {
   const S = Array.from({ length: 256 }, (_, i) => i);
   let j = 0;
@@ -114,10 +96,8 @@ function rc4(data, key) {
   return out;
 }
 
-const jstr = (s) => JSON.stringify(s); // safe literal embed, handles backticks/quotes
+const jstr = (s) => JSON.stringify(s);
 
-// ---- Method table. Each `apply(code, opts)` returns a self-contained JS
-// snippet that, when run with `node`, eval()s back to the original `code`.
 const METHODS = {
   base64: {
     description: 'Base64 encoding',
@@ -172,10 +152,6 @@ const METHODS = {
   unicode: {
     description: 'JS \\u unicode-escape encoding',
     apply: (code) => {
-      // Code points above 0xFFFF (most emoji, etc.) need the ES6 \u{...} form:
-      // a plain \u escape only ever consumes exactly 4 hex digits, so a 5-6
-      // digit codepoint like 1f600 would decode as ὠ followed by a
-      // literal "0", corrupting the character.
       const esc = Array.from(code).map((c) => {
         const cp = c.codePointAt(0);
         return cp > 0xffff ? `\\u{${cp.toString(16)}}` : '\\u' + cp.toString(16).padStart(4, '0');
@@ -242,9 +218,6 @@ const METHODS = {
   vigenere: {
     description: 'Vigenère cipher with random keyword',
     apply: (code, opts) => {
-      // Falsy (missing OR empty-string) key -> random keyword. An empty
-      // string used to slip past the old `!= null` check and make
-      // `ki % keyword.length` divide by zero (NaN shift -> NUL bytes).
       let keyword;
       if (opts.key) {
         keyword = String(opts.key).toUpperCase();
@@ -253,11 +226,6 @@ const METHODS = {
         console.log(yellow(`[!] Generated random Vigenère keyword: ${keyword}`));
         recordKey('Vigenere keyword', keyword);
       }
-      // Normalize the shift into 0..25 with a true (non-negative) modulo.
-      // JS's `%` is a remainder op that can return negative results, so a
-      // keyword character with a high code point (Cyrillic/CJK/emoji -> a
-      // shift value way bigger than 26) broke the decode side's single
-      // `+26` compensation and corrupted the round-trip.
       const norm26 = (n) => ((n % 26) + 26) % 26;
       let ki = 0;
       const enc = Array.from(code).map((c) => {
@@ -283,11 +251,6 @@ const METHODS = {
       const sq = ['ABCDE', 'FGHIK', 'LMNOP', 'QRSTU', 'VWXYZ'];
       const map = {};
       sq.forEach((row, r) => Array.from(row).forEach((ch, c) => { map[ch] = `${r + 1}${c + 1}`; if (ch === 'I') map.J = `${r + 1}${c + 1}`; }));
-      // '0' + raw char is an unambiguous escape for every non-letter
-      // passthrough character (row/col digits are always 1-5, so a leading
-      // '0' can never be a real pair). Without this escape, a literal digit
-      // in the source (e.g. any number) can sit next to an encoded pair and
-      // get mis-decoded as a letter, corrupting the round-trip.
       let out = '';
       for (const ch of code) {
         const up = ch.toUpperCase();
@@ -295,11 +258,6 @@ const METHODS = {
         else if (/[a-zA-Z]/.test(ch) && map[up]) out += (ch === ch.toLowerCase() ? '6' : '') + map[up];
         else out += '0' + ch;
       }
-      // Decode indexes by UTF-16 code unit (s[i]), but an escaped passthrough
-      // character can be an astral code point (e.g. emoji) spanning TWO code
-      // units as a surrogate pair. Use codePointAt to read the whole
-      // character and advance by its actual UTF-16 width (1 or 2), or the
-      // low surrogate half is left dangling and corrupts/crashes decode.
       return `(function(){const sq=${jstr(sq)};const s=${jstr(out)};let r='';let i=0;` +
         `while(i<s.length){` +
         `if(s[i]==='0'){const ch=String.fromCodePoint(s.codePointAt(i+1));r+=ch;i+=1+ch.length;continue;}` +
@@ -325,10 +283,6 @@ const METHODS = {
   },
   reverse: {
     description: 'Reverse entire code',
-    // `.split('').reverse()` splits by UTF-16 code unit, not code point, so
-    // it tears astral characters (most emoji) in half and corrupts them on
-    // re-reversal. `[...str]` (like Array.from) iterates by code point, so
-    // reversal round-trips correctly for any character.
     apply: (code) => `eval([...${jstr(Array.from(code).reverse().join(''))}].reverse().join(''));\n`,
   },
   whitespace: {
@@ -344,7 +298,7 @@ const METHODS = {
   split: {
     description: 'Split code into chunks and reassemble',
     apply: (code, opts) => {
-      const size = opts.chunkSize || 50;
+      const size = opts.chunkSize != null ? opts.chunkSize : 50;
       if (!Number.isInteger(size) || size <= 0) {
         throw new Error(`split: chunk size must be a positive integer, got ${size}`);
       }
@@ -430,6 +384,7 @@ function testObfuscated(scriptPath) {
   } else {
     console.log(red(`[!] Test failed (status ${res.status ?? 'timeout'})`));
     if (res.stderr) console.log(red('Error:\n' + res.stderr));
+    process.exitCode = 1;
   }
 }
 
@@ -467,19 +422,24 @@ function main() {
 
   if (args.help) return printHelp();
   if (args.listMethods) return listMethods();
-  if (!args.input) { console.log(red('[!] -i/--input is required')); return printHelp(); }
-  if (!fs.existsSync(args.input)) { console.log(red(`[!] File not found: ${args.input}`)); return; }
+  if (!args.input) { console.log(red('[!] -i/--input is required')); printHelp(); process.exitCode = 1; return; }
+  if (!fs.existsSync(args.input)) { console.log(red(`[!] File not found: ${args.input}`)); process.exitCode = 1; return; }
+  if (path.resolve(args.input) === path.resolve(args.output)) {
+    console.log(red(`[!] Input and output resolve to the same file: ${args.output}`));
+    process.exitCode = 1;
+    return;
+  }
 
   let methodList;
   if (args.preset) {
-    if (!PRESETS[args.preset]) { console.log(red(`[!] Unknown preset: ${args.preset}`)); return; }
+    if (!PRESETS[args.preset]) { console.log(red(`[!] Unknown preset: ${args.preset}`)); process.exitCode = 1; return; }
     methodList = PRESETS[args.preset];
     console.log(cyan(`[*] Using preset '${args.preset}': ${methodList.join(', ')}`));
   } else {
     methodList = args.methods.split(',').map((s) => s.trim()).filter(Boolean);
   }
   for (const m of methodList) {
-    if (!METHODS[m]) { console.log(red(`[!] Unknown method: ${m}`)); listMethods(); return; }
+    if (!METHODS[m]) { console.log(red(`[!] Unknown method: ${m}`)); listMethods(); process.exitCode = 1; return; }
   }
 
   const original = fs.readFileSync(args.input, 'utf8');
@@ -488,6 +448,7 @@ function main() {
     result = applyLayers(original, methodList, { key: args.key, chunkSize: args.chunkSize });
   } catch (e) {
     console.log(red(`\n[!] Error: ${e.message}`));
+    process.exitCode = 1;
     return;
   }
 
